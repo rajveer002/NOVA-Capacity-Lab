@@ -83,6 +83,19 @@ Open the resulting HTML locally; no service, installation or internet connection
 
 ## Reliability and verification
 
-The 30-test suite now includes real subprocess termination after a committed lease, rollback of an uncommitted transaction, database integrity checks, same-timestamp FIFO ordering, input validation, reproducibility of the checked-in benchmark and dashboard data validation. The public dashboard is an offline report of these experiments, not real-time monitoring.
+The automated suite now includes real subprocess termination after a committed lease, rollback of an uncommitted transaction, database integrity checks, same-timestamp FIFO ordering, input validation, reproducibility of the checked-in benchmark and dashboard data validation. The public dashboard is an offline report of these experiments, not real-time monitoring.
 
 [Open interactive dashboard](https://rajveer002.github.io/NOVA-Capacity-Lab/)
+
+## Browser and scale verification
+
+Run the optional browser smoke test using an installed Chromium-family browser (no third-party Python packages needed):
+
+```bash
+python build_dashboard.py
+python browser_smoke.py --browser /path/to/chrome
+```
+
+The smoke test checks live report rendering, dropdown updates, aggregate reset, utilization scale and overflow in an isolated temporary browser profile. It reports the actual browser viewport; it is not a full accessibility or cross-browser audit. The unit suite also checks a 5,000-job workload and contention between independent Python processes.
+
+The strict FIFO baseline deliberately blocks at the head of the queue; it is not representative of all production schedulers. The overloaded workload is a stress case. Near-full modeled utilization can coexist with extremely poor deadline attainment, and averages of per-seed p95 waits are not a pooled percentile. Do not use these numbers as customer SLA or hardware purchasing evidence.

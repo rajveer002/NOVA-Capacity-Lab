@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from control_plane import Queue
-from nova_capacity import FLEET, GPU, Job, schedule
+from nova_capacity import FLEET, GPU, Job, schedule, workload
 
 ROOT=Path(__file__).resolve().parent
 
@@ -69,6 +69,31 @@ class HardeningTests(unittest.TestCase):
         for policy in ("fifo","deadline"):
             self.assertEqual(result[policy]["completed"],4)
             self.assertEqual(result[policy]["rejected_vram"],1)
+    def test_large_workload_invariants(self):
+        jobs=workload(2026,5000)
+        for policy in ("fifo","deadline"):
+            allocations,rejected=schedule(jobs,FLEET,policy)
+            self.assertCountEqual([a.job.id for a in allocations]+[j.id for j in rejected],[j.id for j in jobs])
+            for a in allocations:
+                self.assertGreaterEqual(a.start,a.job.arrival)
+                self.assertGreaterEqual(a.gpu.vram,a.job.vram)
+            for g in FLEET:
+                times=sorted((a.start,a.finish) for a in allocations if a.gpu==g)
+                self.assertTrue(all(x[1]<=y[0] for x,y in zip(times,times[1:])))
+    def test_independent_process_claims(self):
+        for i in range(24):
+            self.q.submit(str(i),8)
+        code="from control_plane import Queue; import sys,json; q=Queue(sys.argv[1],lambda:100); a=q.claim(sys.argv[2],8); print(json.dumps(a['id'] if a else None))"
+        from concurrent.futures import ThreadPoolExecutor
+        def run(i):
+            out=subprocess.check_output([sys.executable,"-c",code,str(self.db),"worker-"+str(i)],cwd=ROOT,timeout=30)
+            return json.loads(out)
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            results=list(ex.map(run,range(30)))
+        claimed=[j for j in results if j is not None]
+        self.assertEqual(len(claimed),24)
+        self.assertEqual(len(set(claimed)),24)
+        self.assertEqual(sum(j["state"]=="leased" for j in self.q.snapshot()["jobs"]),24)
     def test_benchmark_reproducible(self):
         out=subprocess.check_output([sys.executable,"nova_capacity.py","--seed","42","--jobs","300","--seeds","5"],cwd=ROOT,timeout=15)
         self.assertEqual(json.loads(out),json.loads((ROOT/"benchmark.json").read_text()))
