@@ -1,7 +1,9 @@
 """Deterministic GPU fleet scheduling simulator (standard library only)."""
 from __future__ import annotations
 from dataclasses import dataclass
-from collections import Counter
+from collections import deque
+from pathlib import Path
+import math
 import argparse
 import json
 import random
@@ -34,6 +36,8 @@ FLEET = (GPU("edge-12",12,1,180,0.20), GPU("worker-24",24,2,350,0.45),
          GPU("worker-48",48,3,450,0.85))
 
 def workload(seed: int, count: int = 100) -> list[Job]:
+    if type(count) is not int or count < 0:
+        raise ValueError('count must be a nonnegative integer')
     rng = random.Random(seed)
     t = 0
     jobs = []
@@ -50,25 +54,30 @@ def schedule(jobs: list[Job], fleet: tuple[GPU,...], policy: str) -> tuple[list[
         raise ValueError("Unknown scheduling policy")
     if not fleet or len({g.name for g in fleet}) != len(fleet):
         raise ValueError("Fleet must contain uniquely named GPUs")
-    if any(g.vram <= 0 or g.speed <= 0 or g.watts < 0 or g.hourly_cost < 0 for g in fleet):
+    if any(not isinstance(g.name, str) or not g.name.strip() or type(g.vram) is not int or g.vram <= 0 or not all(type(v) in (int, float) and math.isfinite(v) for v in (g.speed, g.watts, g.hourly_cost)) or g.speed <= 0 or g.watts < 0 or g.hourly_cost < 0 for g in fleet):
         raise ValueError("Invalid GPU")
-    if len({j.id for j in jobs}) != len(jobs) or any(j.arrival < 0 or j.work <= 0 or j.vram <= 0 or j.deadline < j.arrival for j in jobs):
+    if len({j.id for j in jobs}) != len(jobs) or any(any(type(v) is not int for v in (j.id,j.arrival,j.work,j.vram,j.deadline)) or j.arrival < 0 or j.work <= 0 or j.vram <= 0 or j.deadline < j.arrival for j in jobs):
         raise ValueError("Invalid jobs")
-    rejected = [j for j in jobs if not any(g.vram >= j.vram for g in fleet)]
-    incoming = sorted((j for j in jobs if j not in rejected),key=lambda j:(j.arrival,j.id))
+    fastest = {v: max((g.speed for g in fleet if g.vram >= v), default=0) for v in {j.vram for j in jobs}}
+    rejected = [j for j in jobs if not fastest[j.vram]]
+    incoming = deque(sorted((j for j in jobs if fastest[j.vram]),key=lambda j:(j.arrival,j.id)))
     pending = []
     allocations = []
     free_at = {g.name:0.0 for g in fleet}
     now = 0.0
     while incoming or pending:
         while incoming and incoming[0].arrival <= now:
-            pending.append(incoming.pop(0))
+            pending.append(incoming.popleft())
         idle = [g for g in fleet if free_at[g.name] <= now]
-        if policy == "deadline":
-            ordered = sorted(pending,key=lambda j:(j.deadline-now-j.work/max(g.speed for g in fleet if g.vram>=j.vram),j.arrival,j.id))
+        if not idle:
+            ordered = []
+        elif policy == "deadline":
+            ordered = sorted(pending,key=lambda j:(j.deadline-now-j.work/fastest[j.vram],j.arrival,j.id))
         else:
             ordered = pending[:]
         for j in ordered:
+            if not idle:
+                break
             eligible = [g for g in idle if g.vram >= j.vram]
             if not eligible:
                 if policy == "fifo":
@@ -118,11 +127,26 @@ def main():
     parser.add_argument("--seed",type=int,default=42)
     parser.add_argument("--jobs",type=int,default=300)
     parser.add_argument("--seeds",type=int,default=1)
+    parser.add_argument("--scenario",type=Path,help="JSON file with fleet and jobs arrays; replaces seeded workloads")
+    parser.add_argument("--output",type=Path,help="write JSON report to this path")
     args=parser.parse_args()
     if args.jobs < 1 or args.seeds < 1:
         parser.error("jobs and seeds must be positive")
-    result={str(seed):benchmark(seed,args.jobs) for seed in range(args.seed,args.seed+args.seeds)}
-    print(json.dumps(result,indent=2))
+    try:
+        if args.scenario:
+            scenario=json.loads(args.scenario.read_text(encoding='utf-8'))
+            fleet=tuple(GPU(**g) for g in scenario['fleet'])
+            jobs=[Job(**j) for j in scenario['jobs']]
+            result={'scenario':{p:metrics(*schedule(jobs,fleet,p),fleet) for p in ('fifo','deadline')}}
+        else:
+            result={str(seed):benchmark(seed,args.jobs) for seed in range(args.seed,args.seed+args.seeds)}
+        report=json.dumps(result,indent=2,allow_nan=False)+'\n'
+        if args.output:
+            args.output.write_text(report,encoding='utf-8')
+        else:
+            print(report,end='')
+    except (ValueError,TypeError,KeyError,OSError,OverflowError) as exc:
+        parser.error(str(exc))
 
 if __name__=="__main__":
     main()

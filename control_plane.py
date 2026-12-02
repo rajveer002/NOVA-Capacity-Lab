@@ -1,5 +1,6 @@
 """Durable single-host job control plane. Metadata only; never executes payloads."""
 from __future__ import annotations
+import math
 import sqlite3
 import time
 import uuid
@@ -18,6 +19,8 @@ CREATE TABLE IF NOT EXISTS jobs(
  OR (state<>'leased' AND owner IS NULL AND token IS NULL AND lease_until IS NULL))
 );
 CREATE INDEX IF NOT EXISTS claim_idx ON jobs(state,priority DESC,created,id);
+CREATE INDEX IF NOT EXISTS expiry_idx ON jobs(lease_until) WHERE state='leased';
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_lease_per_worker ON jobs(owner) WHERE state='leased';
 CREATE TABLE IF NOT EXISTS events(
  seq INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL REFERENCES jobs(id),
  kind TEXT NOT NULL, at REAL NOT NULL, detail TEXT NOT NULL DEFAULT ''
@@ -26,10 +29,13 @@ CREATE TABLE IF NOT EXISTS events(
 
 class Queue:
     def __init__(self, path: str | Path, clock=time.time):
-        self.path = str(path)
+        self.path = str(Path(path).resolve())
+        if str(path) in ('', ':memory:'):
+            raise ValueError('Queue requires a persistent database file')
         self.clock = clock
         with self.connection() as db:
-            db.execute("PRAGMA journal_mode=WAL")
+            if db.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() != "wal":
+                raise RuntimeError("WAL mode unavailable")
             db.executescript(SCHEMA)
 
     @contextmanager
@@ -37,6 +43,7 @@ class Queue:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA synchronous=FULL")
         try:
             yield db
         finally:
@@ -53,17 +60,28 @@ class Queue:
                 db.rollback()
                 raise
 
+    def _now(self):
+        now=self.clock()
+        if type(now) not in (int,float) or not math.isfinite(now) or now < 0:
+            raise ValueError('clock must return finite nonnegative seconds')
+        return now
+
+    @staticmethod
+    def _ttl(ttl):
+        if type(ttl) not in (int,float) or not math.isfinite(ttl) or not 0 < ttl <= 86400:
+            raise ValueError('lease duration must be >0 and <=86400 seconds')
+
     def event(self, db, job_id, kind, now, detail=""):
         db.execute("INSERT INTO events(job_id,kind,at,detail) VALUES(?,?,?,?)",
                    (job_id,kind,now,detail))
 
     def submit(self, request_key: str, required_vram: int, priority=0, max_attempts=3):
-        if not isinstance(request_key,str) or not request_key.strip():
+        if not isinstance(request_key,str) or not request_key.strip() or len(request_key)>512:
             raise ValueError("request key required")
-        if any(type(x) is not int for x in (required_vram,priority,max_attempts)) or min(required_vram,max_attempts)<1:
+        if any(type(x) is not int for x in (required_vram,priority,max_attempts)) or not 1 <= required_vram <= 2**31-1 or not 1 <= max_attempts <= 2**31-1 or not -2**31 <= priority <= 2**31-1:
             raise ValueError("invalid job parameters")
         with self.transaction() as db:
-            now=self.clock()
+            now=self._now()
             old=db.execute("SELECT * FROM jobs WHERE request_key=?",(request_key,)).fetchone()
             if old:
                 if (old["required_vram"],old["priority"],old["max_attempts"]) != (required_vram,priority,max_attempts):
@@ -85,18 +103,18 @@ class Queue:
 
     def reap(self):
         with self.transaction() as db:
-            return self._reap(db,self.clock())
+            return self._reap(db,self._now())
 
     def claim(self, worker: str, vram: int, ttl: float=30):
-        import math
-        if not isinstance(worker,str) or not worker.strip() or type(vram) is not int or vram<1 or not math.isfinite(ttl) or ttl<=0:
-            raise ValueError("invalid worker or lease")
+        self._ttl(ttl)
+        if not isinstance(worker,str) or not worker.strip() or len(worker)>256 or type(vram) is not int or not 1 <= vram <= 2**31-1:
+            raise ValueError("invalid worker or VRAM")
         with self.transaction() as db:
-            now=self.clock()
+            now=self._now()
             self._reap(db,now)
             if db.execute("SELECT 1 FROM jobs WHERE state='leased' AND owner=?",(worker,)).fetchone():
                 return None
-            job=db.execute("SELECT * FROM jobs WHERE state='queued' AND required_vram<=? ORDER BY priority DESC,created,id LIMIT 1",(vram,)).fetchone()
+            job=db.execute("SELECT * FROM jobs WHERE state='queued' AND required_vram<=? ORDER BY priority DESC,created,rowid LIMIT 1",(vram,)).fetchone()
             if not job:
                 return None
             token=uuid.uuid4().hex
@@ -106,11 +124,9 @@ class Queue:
             return dict(db.execute("SELECT * FROM jobs WHERE id=?",(job["id"],)).fetchone())
 
     def heartbeat(self,job_id,token,ttl=30):
-        import math
-        if not math.isfinite(ttl) or ttl<=0:
-            raise ValueError("invalid lease duration")
+        self._ttl(ttl)
         with self.transaction() as db:
-            now=self.clock()
+            now=self._now()
             self._reap(db,now)
             result=db.execute("UPDATE jobs SET lease_until=MAX(lease_until,?) WHERE id=? AND state='leased' AND token=?",(now+ttl,job_id,token))
             return result.rowcount==1
@@ -119,7 +135,7 @@ class Queue:
         if type(success) is not bool:
             raise ValueError("success must be a bool")
         with self.transaction() as db:
-            now=self.clock()
+            now=self._now()
             self._reap(db,now)
             job=db.execute("SELECT * FROM jobs WHERE id=? AND token=? AND state='leased'",(job_id,token)).fetchone()
             if not job:
@@ -132,6 +148,6 @@ class Queue:
     def snapshot(self):
         with self.connection() as db:
             db.execute("BEGIN")
-            jobs=[dict(r) for r in db.execute("SELECT id,request_key,required_vram,priority,max_attempts,attempts,state,owner,lease_until,created FROM jobs ORDER BY created,id")]
+            jobs=[dict(r) for r in db.execute("SELECT id,request_key,required_vram,priority,max_attempts,attempts,state,owner,lease_until,created FROM jobs ORDER BY created,rowid")]
             events=[dict(r) for r in db.execute("SELECT * FROM events ORDER BY seq")]
             return {"jobs":jobs,"events":events}

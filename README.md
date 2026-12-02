@@ -68,4 +68,21 @@ python demo_control_plane.py
 python build_dashboard.py
 ```
 
-The full suite contains 17 test methods, including concurrent claims, idempotency races and scheduler invariants over multiple seeded workloads. The recovery demonstration models a lost worker and controller restart, rejects the expired lease's completion and completes the reissued job. It is a local metadata prototype, not a real GPU execution service.
+The original version contained 17 test methods, including concurrent claims, idempotency races and scheduler invariants over multiple seeded workloads. The recovery demonstration models a lost worker and controller restart, rejects the expired lease's completion and completes the reissued job. It is a local metadata prototype, not a real GPU execution service.
+
+## Use your own workload
+
+Instead of relying on the supplied synthetic benchmark, edit [examples/scenario.json](examples/scenario.json) with your own fleet and job estimates. The model compares identical workloads across both policies. No GPU is actually provisioned.
+
+```bash
+python nova_capacity.py --scenario examples/scenario.json --output scenario-report.json
+python build_dashboard.py --benchmark scenario-report.json --output scenario-dashboard.html
+```
+
+Open the resulting HTML locally; no service, installation or internet connection is required. The included example completes four admitted jobs and rejects one impossible VRAM request. Its deadline-aware policy reduces mean waiting from 22.25 to 8.25 minutes while modeled energy and cost remain unchanged. This example illustrates head-of-line blocking, not a forecast of customer workloads.
+
+## Reliability and verification
+
+The 30-test suite now includes real subprocess termination after a committed lease, rollback of an uncommitted transaction, database integrity checks, same-timestamp FIFO ordering, input validation, reproducibility of the checked-in benchmark and dashboard data validation. The public dashboard is an offline report of these experiments, not real-time monitoring.
+
+[Open interactive dashboard](https://rajveer002.github.io/NOVA-Capacity-Lab/)

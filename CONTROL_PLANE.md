@@ -29,3 +29,7 @@ This is an at-least-once **metadata** queue, not exactly-once execution. A stale
 
 ## Engineering discussion
 Why are transactions necessary? Why does an opaque token protect metadata but not external effects? What happens when a worker completes just after lease expiry? How would this design change for a distributed database or a network partition?
+
+## Reliability hardening
+
+The queue requires a persistent database, checks WAL availability and uses FULL synchronous mode. A partial unique index enforces one active lease per worker, and an expiry index supports reaping. Jobs with the same priority and creation time use insertion order. Lease durations are limited to 24 hours; clocks must return finite nonnegative seconds. Existing databases with conflicting worker leases will fail initialization rather than silently deleting state. Tests terminate separate processes after a committed claim and inside an uncommitted transaction, then verify recovery and integrity. This does not prove power-loss durability on every storage device.

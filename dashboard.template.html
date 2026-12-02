@@ -8,21 +8,21 @@
 <section id="kpis" class="grid" aria-live="polite"></section>
 <section class="panel"><h2>Policy comparison</h2><div id="bars"></div><div class="scroll"><table><thead><tr><th>Metric</th><th>FIFO</th><th>Deadline-aware</th></tr></thead><tbody id="metrics"></tbody></table></div></section>
 <section class="panel"><h2>Worker failure and recovery</h2><p id="recovery"></p><div class="scroll"><table><thead><tr><th>Sequence</th><th>Time (demo seconds)</th><th>Job</th><th>Transition</th><th>Detail</th></tr></thead><tbody id="events"></tbody></table></div></section>
-<footer>Model boundaries: one job per GPU; active GPU energy only; synthetic arrivals and hardware rates. Queue metadata is local SQLite, not a production distributed service. No real workloads are executed.</footer></main>
+<footer>Model boundaries: one job per GPU; active GPU energy only; user-supplied or synthetic arrivals and assumed hardware rates. Queue metadata is local SQLite, not a production distributed service. No real workloads are executed.</footer></main>
 <script type="application/json" id="dataset">__DATA__</script>
 <script>
 'use strict';
 const data=JSON.parse(document.getElementById('dataset').textContent);
 const sel=document.getElementById('seed');
 function el(tag,t,cls){const x=document.createElement(tag);if(t!==undefined)x.textContent=t;if(cls)x.className=cls;return x}
-for(const s of ['mean',...Object.keys(data.bench)]){const o=el('option',s==='mean'?'Mean across seeds':'Seed '+s);o.value=s;sel.append(o)}
+for(const s of ['mean',...Object.keys(data.bench)]){const o=el('option',s==='mean'?'Mean across experiments':s==='scenario'?'Custom scenario':'Seed '+s);o.value=s;sel.append(o)}
 const keys=[['completed','Completed jobs'],['rejected_vram','Rejected: VRAM'],['deadline_misses','Deadline misses'],['mean_wait_minutes','Mean wait (min)'],['p95_wait_minutes','p95 wait (min)'],['makespan_minutes','Makespan (min)'],['fleet_utilization_pct','Fleet utilization (%)'],['active_energy_kwh','Active energy (kWh)'],['modeled_cost_usd','Modeled cost (USD)']];
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
 function get(policy,key){if(sel.value!=='mean')return data.bench[sel.value][policy][key];const entries=Object.values(data.bench);return entries.reduce((s,x)=>s+x[policy][key],0)/entries.length}
 function render(){const kpis=document.getElementById('kpis'),bars=document.getElementById('bars'),table=document.getElementById('metrics');kpis.replaceChildren();bars.replaceChildren();table.replaceChildren();
 const a=get('fifo','mean_wait_minutes'),b=get('deadline','mean_wait_minutes');
 for(const [name,v] of [['Mean wait change',a?fmt(100*(b-a)/a)+'%':'N/A'],['Deadline-aware utilization',fmt(get('deadline','fleet_utilization_pct'))+'%'],['Deadline misses',fmt(get('deadline','deadline_misses'))],['Completed jobs',fmt(get('deadline','completed'))]]){const p=el('div',undefined,'panel');p.append(el('div',name,'muted'),el('div',v,'value'));kpis.append(p)}
-for(const key of ['fleet_utilization_pct','p95_wait_minutes']){const title=keys.find(x=>x[0]===key)[1];bars.append(el('strong',title));const max=Math.max(get('fifo',key),get('deadline',key),1);for(const p of ['fifo','deadline']){const n=get(p,key);bars.append(el('div',(p==='fifo'?'FIFO: ':'Deadline-aware: ')+fmt(n),'muted'));const track=el('div',undefined,'bar'),fill=el('div',undefined,'fill'+(p==='fifo'?' baseline':''));fill.style.width=(100*n/max)+'%';track.append(fill);bars.append(track)}}
+for(const key of ['fleet_utilization_pct','p95_wait_minutes']){const title=keys.find(x=>x[0]===key)[1];bars.append(el('strong',title));const max=key==='fleet_utilization_pct'?100:Math.max(get('fifo',key),get('deadline',key),1);for(const p of ['fifo','deadline']){const n=get(p,key);bars.append(el('div',(p==='fifo'?'FIFO: ':'Deadline-aware: ')+fmt(n),'muted'));const track=el('div',undefined,'bar'),fill=el('div',undefined,'fill'+(p==='fifo'?' baseline':''));fill.style.width=(100*n/max)+'%';track.setAttribute('role','meter');track.setAttribute('aria-label',(p==='fifo'?'FIFO: ':'Deadline-aware: ')+title);track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax',String(max));track.setAttribute('aria-valuenow',String(n));track.append(fill);bars.append(track)}}
 for(const [key,name] of keys){const r=el('tr');for(const v of [name,fmt(get('fifo',key)),fmt(get('deadline',key))])r.append(el('td',v));table.append(r)}}
 sel.addEventListener('change',render);render();
 const names=new Map(data.recovery.jobs.map(j=>[j.id,j.request_key]));

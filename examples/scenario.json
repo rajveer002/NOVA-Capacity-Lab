@@ -1,0 +1,55 @@
+{
+  "fleet": [
+    {
+      "name": "laptop-12",
+      "vram": 12,
+      "speed": 1,
+      "watts": 180,
+      "hourly_cost": 0.2
+    },
+    {
+      "name": "desktop-24",
+      "vram": 24,
+      "speed": 2,
+      "watts": 350,
+      "hourly_cost": 0.45
+    }
+  ],
+  "jobs": [
+    {
+      "id": 0,
+      "arrival": 0,
+      "work": 60,
+      "vram": 24,
+      "deadline": 40
+    },
+    {
+      "id": 1,
+      "arrival": 1,
+      "work": 40,
+      "vram": 24,
+      "deadline": 80
+    },
+    {
+      "id": 2,
+      "arrival": 2,
+      "work": 6,
+      "vram": 8,
+      "deadline": 12
+    },
+    {
+      "id": 3,
+      "arrival": 4,
+      "work": 8,
+      "vram": 12,
+      "deadline": 25
+    },
+    {
+      "id": 4,
+      "arrival": 5,
+      "work": 20,
+      "vram": 48,
+      "deadline": 50
+    }
+  ]
+}
