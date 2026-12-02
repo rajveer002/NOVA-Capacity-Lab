@@ -96,6 +96,6 @@ python build_dashboard.py
 python browser_smoke.py --browser /path/to/chrome
 ```
 
-The smoke test checks live report rendering, dropdown updates, aggregate reset, utilization scale and overflow in an isolated temporary browser profile. It reports the actual browser viewport; it is not a full accessibility or cross-browser audit. The unit suite also checks a 5,000-job workload and contention between independent Python processes.
+The smoke test checks live report rendering, dropdown updates, aggregate reset, utilization scale and overflow in an isolated temporary browser profile. It verifies exact 1280, 390 and 320 CSS-pixel viewports using a fixed-width iframe in Chromium, and checks a separately generated custom scenario report at 390 pixels. A single experiment disables the redundant selector. These are browser smoke tests, not a full accessibility or cross-browser audit. The unit suite also checks a 5,000-job workload and contention between independent Python processes.
 
 The strict FIFO baseline deliberately blocks at the head of the queue; it is not representative of all production schedulers. The overloaded workload is a stress case. Near-full modeled utilization can coexist with extremely poor deadline attainment, and averages of per-seed p95 waits are not a pooled percentile. Do not use these numbers as customer SLA or hardware purchasing evidence.

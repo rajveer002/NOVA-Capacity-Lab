@@ -15,7 +15,8 @@
 const data=JSON.parse(document.getElementById('dataset').textContent);
 const sel=document.getElementById('seed');
 function el(tag,t,cls){const x=document.createElement(tag);if(t!==undefined)x.textContent=t;if(cls)x.className=cls;return x}
-for(const s of ['mean',...Object.keys(data.bench)]){const o=el('option',s==='mean'?'Mean across experiments':s==='scenario'?'Custom scenario':'Seed '+s);o.value=s;sel.append(o)}
+const experiments=Object.keys(data.bench);
+for(const s of (experiments.length>1?['mean',...experiments]:experiments)){const o=el('option',s==='mean'?'Mean across experiments':s==='scenario'?'Custom scenario':'Seed '+s);o.value=s;sel.append(o)}
 const keys=[['completed','Completed jobs'],['rejected_vram','Rejected: VRAM'],['deadline_misses','Deadline misses'],['mean_wait_minutes','Mean wait (min)'],['p95_wait_minutes','p95 wait (min)'],['makespan_minutes','Makespan (min)'],['fleet_utilization_pct','Fleet utilization (%)'],['active_energy_kwh','Active energy (kWh)'],['modeled_cost_usd','Modeled cost (USD)']];
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
 function get(policy,key){if(sel.value!=='mean')return data.bench[sel.value][policy][key];const entries=Object.values(data.bench);return entries.reduce((s,x)=>s+x[policy][key],0)/entries.length}
@@ -26,7 +27,7 @@ document.getElementById('selection-context').textContent=aggregate?'Arithmetic m
 for(const [name,v] of [['Mean wait change',a?fmt(100*(b-a)/a)+'%':'N/A'],['Deadline-aware utilization',fmt(get('deadline','fleet_utilization_pct'))+'%'],['On-time share',completed?fmt(100*(completed-misses)/completed)+'%':'N/A'],['Completed jobs'+(aggregate?' / experiment':''),fmt(completed)]]){const p=el('div',undefined,'panel');p.append(el('div',name,'muted'),el('div',v,'value'));kpis.append(p)}
 for(const key of ['fleet_utilization_pct','p95_wait_minutes']){const title=keys.find(x=>x[0]===key)[1];bars.append(el('strong',title));const max=key==='fleet_utilization_pct'?100:Math.max(get('fifo',key),get('deadline',key),1);for(const p of ['fifo','deadline']){const n=get(p,key);bars.append(el('div',(p==='fifo'?'FIFO: ':'Deadline-aware: ')+fmt(n),'muted'));const track=el('div',undefined,'bar'),fill=el('div',undefined,'fill'+(p==='fifo'?' baseline':''));fill.style.width=(100*n/max)+'%';track.setAttribute('role','meter');track.setAttribute('aria-label',(p==='fifo'?'FIFO: ':'Deadline-aware: ')+title);track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax',String(max));track.setAttribute('aria-valuenow',String(n));track.append(fill);bars.append(track)}}
 for(const [key,name] of keys){const r=el('tr');const heading=el('th',name);heading.scope='row';r.append(heading);for(const v of [fmt(get('fifo',key)),fmt(get('deadline',key))])r.append(el('td',v));table.append(r)}}
-sel.addEventListener('change',render);render();
+sel.disabled=experiments.length===1;sel.addEventListener('change',render);render();
 const names=new Map(data.recovery.jobs.map(j=>[j.id,j.request_key]));
 document.getElementById('recovery').textContent='Expired completion rejected: '+data.recovery.stale_completion_rejected+' · Recovered job completed: '+data.recovery.recovered_job_completed;
 for(const e of data.recovery.events){const row=el('tr');for(const v of [e.seq,e.at,names.get(e.job_id),e.kind,e.detail])row.append(el('td',String(v)));document.getElementById('events').append(row)}
