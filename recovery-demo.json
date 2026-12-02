@@ -1,0 +1,89 @@
+{
+  "scenario": "synthetic worker loss and restart",
+  "stale_completion_rejected": true,
+  "recovered_job_completed": true,
+  "jobs": [
+    {
+      "id": "0bd66e8e4af245689b4504e6bc2f41ab",
+      "request_key": "large-model",
+      "required_vram": 48,
+      "priority": 0,
+      "max_attempts": 3,
+      "attempts": 1,
+      "state": "succeeded",
+      "owner": null,
+      "lease_until": null,
+      "created": 1000.0
+    },
+    {
+      "id": "1c27153963194f97a50e129fc1782675",
+      "request_key": "vision-inference",
+      "required_vram": 12,
+      "priority": 5,
+      "max_attempts": 3,
+      "attempts": 2,
+      "state": "succeeded",
+      "owner": null,
+      "lease_until": null,
+      "created": 1000.0
+    }
+  ],
+  "events": [
+    {
+      "seq": 1,
+      "job_id": "1c27153963194f97a50e129fc1782675",
+      "kind": "submitted",
+      "at": 1000.0,
+      "detail": ""
+    },
+    {
+      "seq": 2,
+      "job_id": "0bd66e8e4af245689b4504e6bc2f41ab",
+      "kind": "submitted",
+      "at": 1000.0,
+      "detail": ""
+    },
+    {
+      "seq": 3,
+      "job_id": "1c27153963194f97a50e129fc1782675",
+      "kind": "claimed",
+      "at": 1000.0,
+      "detail": "worker-a"
+    },
+    {
+      "seq": 4,
+      "job_id": "1c27153963194f97a50e129fc1782675",
+      "kind": "lease_expired",
+      "at": 1011.0,
+      "detail": "queued"
+    },
+    {
+      "seq": 5,
+      "job_id": "1c27153963194f97a50e129fc1782675",
+      "kind": "claimed",
+      "at": 1011.0,
+      "detail": "worker-b"
+    },
+    {
+      "seq": 6,
+      "job_id": "1c27153963194f97a50e129fc1782675",
+      "kind": "completed",
+      "at": 1011.0,
+      "detail": "succeeded"
+    },
+    {
+      "seq": 7,
+      "job_id": "0bd66e8e4af245689b4504e6bc2f41ab",
+      "kind": "claimed",
+      "at": 1011.0,
+      "detail": "worker-c"
+    },
+    {
+      "seq": 8,
+      "job_id": "0bd66e8e4af245689b4504e6bc2f41ab",
+      "kind": "completed",
+      "at": 1011.0,
+      "detail": "succeeded"
+    }
+  ]
+}

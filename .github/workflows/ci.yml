@@ -15,3 +15,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m unittest -v
       - run: python nova_capacity.py --seed 42 --jobs 300 --seeds 5
+
+      - run: python demo_control_plane.py
+      - run: python build_dashboard.py
